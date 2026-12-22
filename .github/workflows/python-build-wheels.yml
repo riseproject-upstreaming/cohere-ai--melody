@@ -4,6 +4,7 @@
 name: python build wheels
 
 on:
+  pull_request: {}
   workflow_run:
     workflows: ["auto release"]
     types: [completed]
@@ -15,6 +16,7 @@ permissions:
 jobs:
   resolve-tag:
     if: >-
+      github.event_name == 'pull_request' ||
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
@@ -28,7 +30,13 @@ jobs:
         id: tag
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "tag=$PR_HEAD_SHA"
+            echo "tag=$PR_HEAD_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           TAG=$(gh release list --limit 1 --json tagName --jq '.[0].tagName')
           echo "tag=$TAG"
           # On workflow_run, skip if this version is already on PyPI
@@ -47,6 +55,7 @@ jobs:
     if: needs.resolve-tag.outputs.tag != ''
     runs-on: ${{ matrix.platform.runner }}
     strategy:
+      fail-fast: false
       matrix:
         platform:
           - runner: ubuntu-22.04
@@ -285,6 +294,7 @@ jobs:
 
   release:
     name: Release
+    if: github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     needs: [resolve-tag, linux, musllinux, windows, macos, sdist]
     permissions:
